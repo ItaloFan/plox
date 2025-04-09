@@ -1,2 +1,6 @@
 **/__pycache__
 .vscode
+# 这两个文件是代码生成的
+src/expr.py
+src/stmt.py
+test.lox

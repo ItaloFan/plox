@@ -2,24 +2,23 @@ from token_type import TokenType
 
 
 class Token:
-    type: TokenType
-    lexeme: str
-    literal: object
-    line: int
 
     def __init__(self, type: TokenType, lexeme: str, literal: object, line: int):
-        self.type = type
-        self.lexeme = lexeme
-        self.literal = literal
-        self.line = line
+        """
+        lexeme: 语素，对应字符串
+        literal: 实际对象
+        """
+        self.type: TokenType = type
+        self.lexeme: str = lexeme
+        self.literal: object = literal
+        self.line: int = line
 
     def __str__(self) -> str:
         return (
             self.type.name
             + " "
             + self.lexeme
-            + " "
-            + (self.literal if self.literal else "")
+            + ((" " + str(self.literal)) if self.literal else "")
         )
 
     def __repr__(self):
