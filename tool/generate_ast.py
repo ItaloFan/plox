@@ -22,7 +22,7 @@ def defineAST(outputDir: str, baseName: str, types: list[str]):
         # 基类
         f.write("class " + baseName + ":\n")
         f.write(f"\tdef accept(self, visitor: Visitor):\n")
-        f.write("\t\tprint('Virtual!')\n")
+        f.write('\t\tprint("Virtual!")\n')
         f.write("\n\n")
 
         defineVisitor(f, baseName, types)
@@ -42,8 +42,8 @@ def defineVisitor(file: typing.TextIO, baseName: str, types: list[str]):
         file.write(
             f"\tdef visit{typeName}{baseName}(self, {baseName.lower()}: {typeName}):\n"
         )
-        file.write("\t\tpass\n")
-    file.write("\n\n")
+        file.write("\t\tpass\n\n")
+    file.write("\n")
 
 
 def defineType(file: typing.TextIO, baseName: str, className: str, fields: str):
@@ -54,7 +54,7 @@ def defineType(file: typing.TextIO, baseName: str, className: str, fields: str):
         file.write(f"\t\tself.{field} = {field.split(':')[0].strip()}\n")
     file.write("\n")
     file.write(f"\tdef accept(self, visitor: Visitor):\n")
-    file.write(f"\t\treturn visitor.visit{className}{baseName}(self)")
+    file.write(f"\t\treturn visitor.visit{className}{baseName}(self)\n")
     file.write("\n\n")
 
 
@@ -69,8 +69,10 @@ if __name__ == "__main__":
         [
             "Assign     | name: Token, value: Expr",
             "Binary     | left: Expr, operator: Token, right: Expr",
+            "Call       | callee: Expr, paren: Token, arguments: list[Expr]",
             "Grouping   | expression: Expr",
             "Literal    | value: object",
+            "Logical    | left: Expr, operator: Token, right: Expr",
             "Unary      | operator: Token, right: Expr",
             "Variable   | name: Token",
         ],
@@ -81,7 +83,11 @@ if __name__ == "__main__":
         [
             "Block      | statements: list[Stmt]",
             "Expression | expression: Expr",
+            "Function   | name: Token, params: list[Token], body: list[Stmt]",
+            "If         | condition: Expr, thenBranch: Stmt, elseBranch: Stmt",
             "Print      | expression: Expr",
+            "Return     | keyword: Token, value: Expr",
             "Var        | name: Token, initializer: Expr",
+            "While      | condition: Expr, body: Stmt",
         ],
     )

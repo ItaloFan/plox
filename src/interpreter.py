@@ -1,16 +1,35 @@
-from expr import Expr, Binary, Grouping, Literal, Unary, Variable, Assign
+from expr import *
+from stmt import *
 from token_type import TokenType
 from runtime_error import RuntimeError
 from lox_token import Token
-from stmt import Stmt, Expression, Print, Var, Block
 from environment import Environment
 import expr, stmt
+from lox_callable import LoxCallable
+import time
+from lox_function import LoxFunction
+from lox_return import LoxReturn
 
 
 # 包含expression和statement两类visitor
 class Interpreter(expr.Visitor, stmt.Visitor):
     def __init__(self):
-        self.environment = Environment()
+        self.global_env: Environment = Environment()
+        self.environment = self.global_env
+        self.locals: dict[int, int] = {}
+
+        # native function
+        class Clock(LoxCallable):
+            def arity(self) -> int:
+                return 0
+
+            def call(self, interpreter: Interpreter, arguments: list[object]):
+                return time.time()
+
+            def __str__(self):
+                return "<native fn>"
+
+        self.global_env.define("clock", Clock())
 
     def interpret(self, statements: list[Stmt]):
         try:
@@ -24,6 +43,16 @@ class Interpreter(expr.Visitor, stmt.Visitor):
     @staticmethod
     def visitLiteralExpr(expr: Literal):
         return expr.value
+
+    def visitLogicalExpr(self, expr: Logical):
+        left: object = self.evaluate(expr.left)
+        if expr.operator.type == TokenType.OR:
+            if self.isTruthy(left):
+                return left
+        else:
+            if not self.isTruthy(left):
+                return left
+        return self.evaluate(expr.right)
 
     def visitGroupingExpr(self, expr: Grouping):
         return self.evaluate(expr.expression)
@@ -39,7 +68,14 @@ class Interpreter(expr.Visitor, stmt.Visitor):
         return None
 
     def visitVariableExpr(self, expr: Variable):
-        return self.environment.get(expr.name)
+        return self.lookUpVariable(expr.name, expr)
+
+    def lookUpVariable(self, name: Token, expr: Expr):
+        if id(expr) in self.locals:
+            distance: int = self.locals[id(expr)]
+            return self.environment.getAt(distance, name.lexeme)
+        else:
+            return self.global_env.get(name)
 
     @staticmethod
     def checkNumberOperand(operator: Token, operand: object):
@@ -94,6 +130,21 @@ class Interpreter(expr.Visitor, stmt.Visitor):
                 return left != right
         return None
 
+    def visitCallExpr(self, expr: Call) -> object:
+        callee: object = self.evaluate(expr.callee)
+        arguments = []
+        for argument in expr.arguments:
+            arguments.append(self.evaluate(argument))
+        if not isinstance(callee, LoxCallable):
+            raise RuntimeError(expr.paren, "Can only call functions and classes.")
+        func: LoxCallable = callee
+        if not len(arguments) == func.arity():
+            raise RuntimeError(
+                expr.paren,
+                f"Expected {func.arity()} arguments but got {len(arguments)}.",
+            )
+        return func.call(self, arguments)
+
     # 除了None和False，其余全部为True
     @staticmethod
     def isTruthy(obj: object) -> bool:
@@ -120,6 +171,9 @@ class Interpreter(expr.Visitor, stmt.Visitor):
     def execute(self, stmt: Stmt):
         stmt.accept(self)
 
+    def resolve(self, expr: Expr, depth: int):
+        self.locals[id(expr)] = depth
+
     def executeBlock(self, statements: list[Stmt], environment: Environment):
         previous: Environment = self.environment
         try:
@@ -129,15 +183,31 @@ class Interpreter(expr.Visitor, stmt.Visitor):
         finally:
             self.environment = previous
 
+    def visitIfStmt(self, stmt: If):
+        if self.isTruthy(self.evaluate(stmt.condition)):
+            self.execute(stmt.thenBranch)
+        elif stmt.elseBranch is not None:
+            self.execute(stmt.elseBranch)
+
     def visitBlockStmt(self, stmt: Block) -> None:
         self.executeBlock(stmt.statements, Environment(self.environment))
 
     def visitExpressionStmt(self, stmt: Expression) -> None:
         self.evaluate(stmt.expression)
 
+    def visitFunctionStmt(self, stmt: Function):
+        function: LoxFunction = LoxFunction(stmt, self.environment)
+        self.environment.define(stmt.name.lexeme, function)
+
     def visitPrintStmt(self, stmt: Print):
         value: object = self.evaluate(stmt.expression)
         print(self.stringfy(value))
+
+    def visitReturnStmt(self, stmt: Return):
+        value: object = None
+        if stmt.value is not None:
+            value = self.evaluate(stmt.value)
+        raise LoxReturn(value)
 
     def visitVarStmt(self, stmt: Var) -> None:
         value: object = None
@@ -145,9 +215,17 @@ class Interpreter(expr.Visitor, stmt.Visitor):
             value = self.evaluate(stmt.initializer)
         self.environment.define(stmt.name.lexeme, value)
 
+    def visitWhileStmt(self, stmt: While):
+        while self.isTruthy(self.evaluate(stmt.condition)):
+            self.execute(stmt.body)
+
     def visitAssignExpr(self, expr: Assign):
         value: object = self.evaluate(expr.value)
-        self.environment.assign(expr.name, value)
+        if id(expr) in self.locals:
+            distance: int = self.locals[id(expr)]
+            self.environment.assignAt(distance, expr.name, value)
+        else:
+            self.global_env.assign(expr.name, value)
         return value
 
 

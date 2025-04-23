@@ -1,8 +1,8 @@
 from __future__ import annotations
 from token_type import TokenType
 from lox_token import Token
-from expr import Expr, Binary, Unary, Literal, Grouping, Variable, Assign
-from stmt import Stmt, Expression, Print, Var, Block
+from expr import *
+from stmt import *
 
 
 class Parser:
@@ -29,17 +29,73 @@ class Parser:
         return self.assignment()
 
     def statement(self) -> Stmt:
+        if self.match(TokenType.FUN):
+            return self.function("function")
+        if self.match(TokenType.FOR):
+            return self.forStatement()
+        if self.match(TokenType.IF):
+            return self.ifStatement()
         if self.match(TokenType.PRINT):
             return self.printStatement()
+        if self.match(TokenType.RETURN):
+            return self.returnStatement()
+        if self.match(TokenType.WHILE):
+            return self.whileStatement()
         if self.match(TokenType.LEFT_BRACE):
             return Block(self.block())
 
         return self.expressionStatement()
 
-    def printStatement(self) -> Stmt:
+    # desugaring, 转换语法糖
+    def forStatement(self) -> Stmt:
+        self.consume(TokenType.LEFT_PAREN, "Expect '(' after 'for'.")
+        initializer: Stmt = None
+        if self.match(TokenType.VAR):
+            initializer = self.varDeclaration()
+        elif self.match(TokenType.SEMICOLON):
+            initializer = None
+        else:
+            initializer = self.expressionStatement()
+        condition: Expr = None
+        if not self.check(TokenType.SEMICOLON):
+            condition = self.expression()
+        self.consume(TokenType.SEMICOLON, "Expect ';' after loop condition.")
+        increment: Expr = None
+        if not self.check(TokenType.RIGHT_PAREN):
+            increment = self.expression()
+        self.consume(TokenType.RIGHT_PAREN, "Expect ')' after for loop.")
+        body = self.statement()
+        if increment is not None:
+            body = Block([body, Expression(increment)])
+        if condition is None:
+            condition = Literal(True)
+        body = While(condition, body)
+        if initializer is not None:
+            body = Block([initializer, body])
+        return body
+
+    def ifStatement(self) -> If:
+        self.consume(TokenType.LEFT_PAREN, "Expect '(' after 'if'.")
+        condition: Expr = self.expression()
+        self.consume(TokenType.RIGHT_PAREN, "Expect ')' after if condition.")
+        thenBranch: Stmt = self.statement()
+        elseBranch: Stmt = None
+        if self.match(TokenType.ELSE):
+            elseBranch = self.statement()
+        return If(condition, thenBranch, elseBranch)
+
+    def printStatement(self) -> Print:
         value: Expr = self.expression()
         self.consume(TokenType.SEMICOLON, "Expect ';' after value.")
         return Print(value)
+
+    def returnStatement(self) -> Stmt:
+        keyword: Token = self.previous()
+        value: Expr = None
+        if not self.check(TokenType.SEMICOLON):
+            value = self.expression()
+        self.consume(TokenType.SEMICOLON, "Expect ';' after return value.")
+        return Return(keyword, value)
 
     def varDeclaration(self) -> Stmt:
         name: Token = self.consume(TokenType.IDENTIFIER, "Expect variable name.")
@@ -49,10 +105,38 @@ class Parser:
         self.consume(TokenType.SEMICOLON, "Expect ';' after variable declaration.")
         return Var(name, initializer)
 
+    def whileStatement(self) -> Stmt:
+        self.consume(TokenType.LEFT_PAREN, "Expect '(' after 'while'.")
+        condition = self.expression()
+        self.consume(TokenType.RIGHT_PAREN, "Expect ')' after condition.")
+        body = self.statement()
+        return While(condition, body)
+
     def expressionStatement(self) -> Stmt:
         expr: Expr = self.expression()
         self.consume(TokenType.SEMICOLON, "Expect ';' after expression.")
         return Expression(expr)
+
+    # 处理函数声明
+    def function(self, kind: str) -> Function:
+        name: Token = self.consume(TokenType.IDENTIFIER, f"Expect {kind} name.")
+        self.consume(TokenType.LEFT_PAREN, f"Expect '(' after {kind} name.")
+        parameters: list[Token] = []
+        if not self.check(TokenType.RIGHT_PAREN):
+            parameters.append(
+                self.consume(TokenType.IDENTIFIER, "Expect parameter name.")
+            )
+            while self.match(TokenType.COMMA):
+                if len(parameters) > 255:
+                    self.error(self.peek(), "Can't have more than 255 parameters.")
+                parameters.append(
+                    self.consume(TokenType.IDENTIFIER, "Expect parameter name.")
+                )
+        self.consume(TokenType.RIGHT_PAREN, "Expect ')' after parameters.")
+
+        self.consume(TokenType.LEFT_BRACE, f"Expect '{{' before {kind} body.")
+        body: list[Stmt] = self.block()
+        return Function(name, parameters, body)
 
     def block(self) -> list[Stmt]:
         statements: list[Stmt] = []
@@ -62,7 +146,7 @@ class Parser:
         return statements
 
     def assignment(self) -> Expr:
-        expr: Expr = self.equality()
+        expr: Expr = self.logical_or()
         if self.match(TokenType.EQUAL):
             equals: Token = self.previous()
             value: Expr = self.assignment()
@@ -70,6 +154,22 @@ class Parser:
                 name: Token = expr.name
                 return Assign(name, value)
             self.error(equals, "Invalid assignment target.")
+        return expr
+
+    def logical_or(self) -> Expr:
+        expr: Expr = self.logical_and()
+        while self.match(TokenType.OR):
+            operator = self.previous()
+            right = self.logical_and()
+            expr: Logical = Logical(expr, operator, right)
+        return expr
+
+    def logical_and(self) -> Expr:
+        expr: Expr = self.equality()
+        while self.match(TokenType.AND):
+            operator = self.previous()
+            right = self.equality()
+            expr = Logical(expr, operator, right)
         return expr
 
     def equality(self) -> Expr:
@@ -116,7 +216,29 @@ class Parser:
             operator = self.previous()
             right = self.unary()
             return Unary(operator, right)
-        return self.primary()
+        return self.call()
+
+    def finishCall(self, callee: Expr):
+        arguments = []
+        if not self.check(TokenType.RIGHT_PAREN):
+            arguments.append(self.expression())
+            while self.match(TokenType.COMMA):
+                if len(arguments) >= 255:
+                    self.error(self.peek(), "Can't have more than 255 arguments.")
+                arguments.append(self.expression())
+        paren: Token = self.consume(
+            TokenType.RIGHT_PAREN, "Expect ')' after arguments."
+        )
+        return Call(callee, paren, arguments)
+
+    def call(self) -> Expr:
+        expr: Expr = self.primary()
+        while True:
+            if self.match(TokenType.LEFT_PAREN):
+                expr: Expr = self.finishCall(expr)
+            else:
+                break
+        return expr
 
     def primary(self) -> Expr:
         if self.match(TokenType.FALSE):

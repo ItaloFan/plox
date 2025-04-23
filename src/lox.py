@@ -7,6 +7,7 @@ from lox_token import Token
 from parser import Parser
 from runtime_error import RuntimeError
 from interpreter import Interpreter
+from resolver import Resolver
 
 
 class Lox:
@@ -41,6 +42,10 @@ class Lox:
         tokens = scanner.scanTokens()
         parser = Parser(tokens)
         statements = parser.parse()
+        if Static.hadError:
+            return
+        resolver: Resolver = Resolver(self.interpreter)
+        resolver.resolve(statements)
         if Static.hadError:
             return
         self.interpreter.interpret(statements)
