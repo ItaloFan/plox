@@ -9,6 +9,8 @@ from lox_callable import LoxCallable
 import time
 from lox_function import LoxFunction
 from lox_return import LoxReturn
+from lox_class import LoxClass
+from lox_instance import LoxInstance
 
 
 # 包含expression和statement两类visitor
@@ -53,6 +55,17 @@ class Interpreter(expr.Visitor, stmt.Visitor):
             if not self.isTruthy(left):
                 return left
         return self.evaluate(expr.right)
+
+    def visitSetExpr(self, expr: Set):
+        _object: object = self.evaluate(expr._object)
+        if not isinstance(_object, LoxInstance):
+            raise RuntimeError(expr.name, "Only instances have fields.")
+        value: object = self.evaluate(expr.value)
+        _object.set(expr.name, value)
+        return value
+
+    def visitThisExpr(self, expr: This):
+        return self.lookUpVariable(expr.keyword, expr)
 
     def visitGroupingExpr(self, expr: Grouping):
         return self.evaluate(expr.expression)
@@ -145,6 +158,12 @@ class Interpreter(expr.Visitor, stmt.Visitor):
             )
         return func.call(self, arguments)
 
+    def visitGetExpr(self, expr: Get):
+        _object: object = self.evaluate(expr._object)
+        if isinstance(_object, LoxInstance):
+            return _object.get(expr.name)
+        raise RuntimeError(expr.name, "Only instances have properties.")
+
     # 除了None和False，其余全部为True
     @staticmethod
     def isTruthy(obj: object) -> bool:
@@ -191,6 +210,18 @@ class Interpreter(expr.Visitor, stmt.Visitor):
 
     def visitBlockStmt(self, stmt: Block) -> None:
         self.executeBlock(stmt.statements, Environment(self.environment))
+
+    def visitClassStmt(self, stmt: Class):
+        self.environment.define(stmt.name.lexeme, None)
+        methods: dict[str:LoxFunction] = {}
+        for method in stmt.methods:
+            function: LoxFunction = LoxFunction(
+                method, self.environment, method.name.lexeme == "init"
+            )
+            methods[method.name.lexeme] = function
+        klass: LoxClass = LoxClass(stmt.name.lexeme, methods)
+        self.environment.assign(stmt.name, klass)
+        return None
 
     def visitExpressionStmt(self, stmt: Expression) -> None:
         self.evaluate(stmt.expression)

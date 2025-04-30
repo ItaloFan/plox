@@ -1,15 +1,22 @@
+# from interpreter import Interpreter
 from lox_callable import LoxCallable
 from stmt import Function
-
-# from interpreter import Interpreter
 from environment import Environment
 from lox_return import LoxReturn
 
 
 class LoxFunction(LoxCallable):
-    def __init__(self, declaration: Function, closure: Environment):
+    def __init__(
+        self, declaration: Function, closure: Environment, isInitializer: bool = False
+    ):
         self.declaration: Function = declaration
         self.closure: Environment = closure
+        self.isInitializer = isInitializer
+
+    def bind(self, instance: "LoxInstance"):
+        environment: Environment = Environment(self.closure)
+        environment.define("this", instance)
+        return LoxFunction(self.declaration, environment, self.isInitializer)
 
     def call(self, interpreter: "Interpreter", arguments: list[object]):
         environment: Environment = Environment(self.closure)
@@ -19,6 +26,8 @@ class LoxFunction(LoxCallable):
             interpreter.executeBlock(self.declaration.body, environment)
         except LoxReturn as lox_return:
             return lox_return.value
+        if self.isInitializer:
+            return self.closure.getAt(0, "this")
         return None
 
     def arity(self) -> int:

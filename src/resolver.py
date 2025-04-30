@@ -10,6 +10,14 @@ from enum import Enum, auto, unique
 class FunctionType(Enum):
     NONE = auto()
     FUNCTION = auto()
+    INITIALIZER = auto()
+    METHOD = auto()
+
+
+@unique
+class ClassType(Enum):
+    NONE = auto()
+    CLASS = auto()
 
 
 class Resolver(expr.Visitor, stmt.Visitor):
@@ -17,11 +25,31 @@ class Resolver(expr.Visitor, stmt.Visitor):
         self.interpreter: Interpreter = interpreter
         self.scopes: list[dict[str, bool]] = []
         self.currentFunction: FunctionType = FunctionType.NONE
+        self.currentClass: ClassType = ClassType.NONE
 
     def visitBlockStmt(self, stmt: Block):
         self.beginScope()
         self.resolve(stmt.statements)
         self.endScope()
+        return None
+
+    def visitClassStmt(self, stmt: Class):
+        enclosingClass = self.currentClass
+        self.currentClass = ClassType.CLASS
+
+        self.declare(stmt.name)
+        self.define(stmt.name)
+        self.beginScope()
+        self.scopes[-1]["this"] = True
+        for method in stmt.methods:
+            declaration: FunctionType = FunctionType.METHOD
+            # 初始化函数不能有返回值
+            if method.name.lexeme == "init":
+                declaration = FunctionType.INITIALIZER
+            self.resolveFunction(method, declaration)
+        self.endScope()
+
+        self.currentClass = enclosingClass
         return None
 
     def visitExpressionStmt(self, stmt: Expression):
@@ -46,11 +74,13 @@ class Resolver(expr.Visitor, stmt.Visitor):
         return None
 
     def visitReturnStmt(self, stmt: Return):
-        if self.currentFunction == FunctionType.NONE:
-            from lox import Lox
+        from lox import Lox
 
+        if self.currentFunction == FunctionType.NONE:
             Lox.error_info(stmt.keyword, "Can't return from top-level code.")
         if stmt.value is not None:
+            if self.currentFunction == FunctionType.INITIALIZER:
+                Lox.error(stmt.keyword, "Can't return a value from an initializer.")
             self.resolveExpr(stmt.value)
         return None
 
@@ -96,6 +126,10 @@ class Resolver(expr.Visitor, stmt.Visitor):
             self.resolveExpr(argument)
         return None
 
+    def visitGetExpr(self, expr: Get):
+        self.resolveExpr(expr._object)
+        return None
+
     def visitGroupingExpr(self, expr: Grouping):
         self.resolveExpr(expr.expression)
         return None
@@ -106,6 +140,19 @@ class Resolver(expr.Visitor, stmt.Visitor):
     def visitLogicalExpr(self, expr: Logical):
         self.resolveExpr(expr.left)
         self.resolveExpr(expr.right)
+        return None
+
+    def visitSetExpr(self, expr: Set):
+        self.resolveExpr(expr._object)
+        self.resolveExpr(expr.value)
+        return None
+
+    def visitThisExpr(self, expr: This):
+        if self.currentClass != ClassType.CLASS:
+            from lox import Lox
+
+            Lox.error_info(expr.keyword, "Can't use 'this' outside of a class.")
+        self.resolveLocal(expr, expr.keyword)
         return None
 
     def visitUnaryExpr(self, expr: Unary):

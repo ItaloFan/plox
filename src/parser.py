@@ -18,6 +18,10 @@ class Parser:
 
     def declaration(self) -> Stmt:
         try:
+            if self.match(TokenType.CLASS):
+                return self.classDeclaration()
+            if self.match(TokenType.FUN):
+                return self.function("function")
             if self.match(TokenType.VAR):
                 return self.varDeclaration()
             return self.statement()
@@ -25,12 +29,19 @@ class Parser:
             self.synchronize()
             return None
 
+    def classDeclaration(self):
+        name: Token = self.consume(TokenType.IDENTIFIER, "Expect class name.")
+        self.consume(TokenType.LEFT_BRACE, "Expect '{' before class body.")
+        methods: list[Function] = []
+        while not self.check(TokenType.RIGHT_BRACE) and not self.isAtEnd():
+            methods.append(self.function("method"))
+        self.consume(TokenType.RIGHT_BRACE, "Expect '}' after class body.")
+        return Class(name, methods)
+
     def expression(self) -> Expr:
         return self.assignment()
 
     def statement(self) -> Stmt:
-        if self.match(TokenType.FUN):
-            return self.function("function")
         if self.match(TokenType.FOR):
             return self.forStatement()
         if self.match(TokenType.IF):
@@ -153,6 +164,9 @@ class Parser:
             if isinstance(expr, Variable):
                 name: Token = expr.name
                 return Assign(name, value)
+            elif isinstance(expr, Get):
+                get: Get = expr
+                return Set(get._object, get.name, value)
             self.error(equals, "Invalid assignment target.")
         return expr
 
@@ -236,6 +250,11 @@ class Parser:
         while True:
             if self.match(TokenType.LEFT_PAREN):
                 expr: Expr = self.finishCall(expr)
+            elif self.match(TokenType.DOT):
+                name: Token = self.consume(
+                    TokenType.IDENTIFIER, "Expect property name after '.'."
+                )
+                expr: Expr = Get(expr, name)
             else:
                 break
         return expr
@@ -249,6 +268,8 @@ class Parser:
             return Literal(None)
         if self.match(TokenType.NUMBER, TokenType.STRING):
             return Literal(self.previous().literal)
+        if self.match(TokenType.THIS):
+            return This(self.previous())
         if self.match(TokenType.IDENTIFIER):
             return Variable(self.previous())
         if self.match(TokenType.LEFT_PAREN):
