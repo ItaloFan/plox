@@ -18,6 +18,7 @@ def defineAST(outputDir: str, baseName: str, types: list[str]):
             f.write("from lox_token import Token\n\n\n")
         elif baseName == "Stmt":
             f.write("from lox_token import Token\n")
+            f.write("from expr import Variable\n")
             f.write("from expr import Expr\n\n\n")
         # 基类
         f.write("class " + baseName + ":\n")
@@ -75,6 +76,7 @@ if __name__ == "__main__":
             "Literal    | value: object",
             "Logical    | left: Expr, operator: Token, right: Expr",
             "Set        | _object: Expr, name: Token, value: Expr",
+            "Super      | keyword: Token, method: Token",
             "This       | keyword: Token",
             "Unary      | operator: Token, right: Expr",
             "Variable   | name: Token",
@@ -85,7 +87,7 @@ if __name__ == "__main__":
         "Stmt",
         [
             "Block      | statements: list[Stmt]",
-            "Class      | name: Token, methods: list[Function]",
+            "Class      | name: Token, superclass: Variable, methods: list[Function]",
             "Expression | expression: Expr",
             "Function   | name: Token, params: list[Token], body: list[Stmt]",
             "If         | condition: Expr, thenBranch: Stmt, elseBranch: Stmt",

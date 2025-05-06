@@ -18,6 +18,7 @@ class FunctionType(Enum):
 class ClassType(Enum):
     NONE = auto()
     CLASS = auto()
+    SUBCLASS = auto()
 
 
 class Resolver(expr.Visitor, stmt.Visitor):
@@ -39,6 +40,22 @@ class Resolver(expr.Visitor, stmt.Visitor):
 
         self.declare(stmt.name)
         self.define(stmt.name)
+
+        if (
+            stmt.superclass is not None
+            and stmt.name.lexeme == stmt.superclass.name.lexeme
+        ):
+            from lox import Lox
+
+            Lox.error_info(stmt.superclass.name, "A class can't inherit from itself.")
+        if stmt.superclass is not None:
+            self.currentClass = ClassType.SUBCLASS
+            self.resolveExpr(stmt.superclass)
+
+        if stmt.superclass is not None:
+            self.beginScope()
+            self.scopes[-1]["super"] = True
+
         self.beginScope()
         self.scopes[-1]["this"] = True
         for method in stmt.methods:
@@ -48,6 +65,9 @@ class Resolver(expr.Visitor, stmt.Visitor):
                 declaration = FunctionType.INITIALIZER
             self.resolveFunction(method, declaration)
         self.endScope()
+
+        if stmt.superclass is not None:
+            self.endScope()
 
         self.currentClass = enclosingClass
         return None
@@ -145,6 +165,18 @@ class Resolver(expr.Visitor, stmt.Visitor):
     def visitSetExpr(self, expr: Set):
         self.resolveExpr(expr._object)
         self.resolveExpr(expr.value)
+        return None
+
+    def visitSuperExpr(self, expr: Super):
+        from lox import Lox
+
+        if self.currentClass == ClassType.NONE:
+            Lox.error_info(expr.keyword, "Can't use 'super' outside of a class.")
+        elif self.currentClass != ClassType.SUBCLASS:
+            Lox.error_info(
+                expr.keyword, "Can't use 'super' in a class with no superclass."
+            )
+        self.resolveLocal(expr, expr.keyword)
         return None
 
     def visitThisExpr(self, expr: This):

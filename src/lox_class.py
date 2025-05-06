@@ -4,13 +4,18 @@ from lox_function import LoxFunction
 
 
 class LoxClass(LoxCallable):
-    def __init__(self, name: str, methods: dict[str:LoxFunction]):
+    def __init__(
+        self, name: str, superclass: "LoxClass", methods: dict[str:LoxFunction]
+    ):
         self.name = name
+        self.superclass = superclass
         self.methods = methods
 
     def findMethod(self, name: str):
         if name in self.methods:
             return self.methods[name]
+        if self.superclass is not None:
+            return self.superclass.findMethod(name)
         return None
 
     def __str__(self):

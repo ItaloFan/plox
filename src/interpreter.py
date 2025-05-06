@@ -64,6 +64,17 @@ class Interpreter(expr.Visitor, stmt.Visitor):
         _object.set(expr.name, value)
         return value
 
+    def visitSuperExpr(self, expr: Super):
+        distance: int = self.locals[id(expr)]
+        superclass: LoxClass = self.environment.getAt(distance, "super")
+        obj: LoxInstance = self.environment.getAt(distance - 1, "this")
+        method: LoxFunction = superclass.findMethod(expr.method.lexeme)
+        if method is None:
+            raise RuntimeError(
+                expr.method, f"Undefined propserty '{expr.method.lexeme}'."
+            )
+        return method.bind(obj)
+
     def visitThisExpr(self, expr: This):
         return self.lookUpVariable(expr.keyword, expr)
 
@@ -212,14 +223,28 @@ class Interpreter(expr.Visitor, stmt.Visitor):
         self.executeBlock(stmt.statements, Environment(self.environment))
 
     def visitClassStmt(self, stmt: Class):
+        superclass: object = None
+        if stmt.superclass is not None:
+            superclass = self.evaluate(stmt.superclass)
+            if not isinstance(superclass, LoxClass):
+                raise RuntimeError(stmt.superclass.name, "Superclass must be a class.")
         self.environment.define(stmt.name.lexeme, None)
+
+        if stmt.superclass is not None:
+            self.environment = Environment(self.environment)
+            self.environment.define("super", superclass)
+
         methods: dict[str:LoxFunction] = {}
         for method in stmt.methods:
             function: LoxFunction = LoxFunction(
                 method, self.environment, method.name.lexeme == "init"
             )
             methods[method.name.lexeme] = function
-        klass: LoxClass = LoxClass(stmt.name.lexeme, methods)
+        klass: LoxClass = LoxClass(stmt.name.lexeme, superclass, methods)
+
+        if stmt.superclass is not None:
+            self.environment = self.environment.enclosing
+
         self.environment.assign(stmt.name, klass)
         return None
 
